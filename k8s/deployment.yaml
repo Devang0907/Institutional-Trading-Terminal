@@ -1,0 +1,1119 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: zookeeper
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 2181
+    targetPort: 2181
+  selector:
+    app: zookeeper
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zookeeper
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zookeeper
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: zookeeper
+    spec:
+      containers:
+      - env:
+        - name: ZOOKEEPER_CLIENT_PORT
+          value: '2181'
+        - name: ZOOKEEPER_TICK_TIME
+          value: '2000'
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: confluentinc/cp-zookeeper:7.4.0
+        imagePullPolicy: IfNotPresent
+        name: zookeeper
+        ports:
+        - containerPort: 2181
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 9092
+    targetPort: 9092
+  selector:
+    app: kafka
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: kafka
+    spec:
+      containers:
+      - env:
+        - name: KAFKA_BROKER_ID
+          value: '1'
+        - name: KAFKA_ZOOKEEPER_CONNECT
+          value: zookeeper:2181
+        - name: KAFKA_ADVERTISED_LISTENERS
+          value: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+        - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+          value: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+        - name: KAFKA_INTER_BROKER_LISTENER_NAME
+          value: PLAINTEXT
+        - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+          value: '1'
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: confluentinc/cp-kafka:7.4.0
+        imagePullPolicy: IfNotPresent
+        name: kafka
+        ports:
+        - containerPort: 9092
+        resources:
+          limits:
+            cpu: 1000m
+            memory: 2Gi
+          requests:
+            cpu: 500m
+            memory: 1Gi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 5432
+    targetPort: 5432
+  selector:
+    app: postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+      - env:
+        - name: POSTGRES_USER
+          value: root
+        - name: POSTGRES_PASSWORD
+          value: rootpassword
+        - name: POSTGRES_DB
+          value: stock_portfolio
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: postgres:15-alpine
+        imagePullPolicy: IfNotPresent
+        name: postgres
+        ports:
+        - containerPort: 5432
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 6379
+    targetPort: 6379
+  selector:
+    app: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: redis:7-alpine
+        imagePullPolicy: IfNotPresent
+        name: redis
+        ports:
+        - containerPort: 6379
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8200
+    targetPort: 8200
+  selector:
+    app: vault
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vault
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vault
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: vault
+    spec:
+      containers:
+      - env:
+        - name: VAULT_DEV_ROOT_TOKEN_ID
+          value: root
+        - name: VAULT_DEV_LISTEN_ADDRESS
+          value: 0.0.0.0:8200
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: vault:1.13.2
+        imagePullPolicy: IfNotPresent
+        name: vault
+        ports:
+        - containerPort: 8200
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: elasticsearch
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 9200
+    targetPort: 9200
+  selector:
+    app: elasticsearch
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: elasticsearch
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: elasticsearch
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: elasticsearch
+    spec:
+      containers:
+      - env:
+        - name: discovery.type
+          value: single-node
+        - name: xpack.security.enabled
+          value: 'false'
+        - name: ES_JAVA_OPTS
+          value: -Xms512m -Xmx512m
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: elasticsearch:8.8.1
+        imagePullPolicy: IfNotPresent
+        name: elasticsearch
+        ports:
+        - containerPort: 9200
+        resources:
+          limits:
+            cpu: 1000m
+            memory: 2Gi
+          requests:
+            cpu: 500m
+            memory: 1Gi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kibana
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 5601
+    targetPort: 5601
+  selector:
+    app: kibana
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kibana
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kibana
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: kibana
+    spec:
+      containers:
+      - env:
+        - name: ELASTICSEARCH_HOSTS
+          value: http://elasticsearch:9200
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: kibana:8.8.1
+        imagePullPolicy: IfNotPresent
+        name: kibana
+        ports:
+        - containerPort: 5601
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: logstash
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 5044
+    targetPort: 5044
+  selector:
+    app: logstash
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: logstash
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: logstash
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: logstash
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: logstash:8.8.1
+        imagePullPolicy: IfNotPresent
+        name: logstash
+        ports:
+        - containerPort: 5044
+        resources:
+          limits:
+            cpu: 1000m
+            memory: 2Gi
+          requests:
+            cpu: 500m
+            memory: 1Gi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: config-server
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8888
+    targetPort: 8888
+  selector:
+    app: config-server
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: config-server
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: config-server
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: config-server
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        - name: LOGSTASH_HOST
+          value: logstash
+        image: amankakadiya301/fintechdevops:config-server
+        imagePullPolicy: IfNotPresent
+        name: config-server
+        ports:
+        - containerPort: 8888
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eureka-server
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8761
+    targetPort: 8761
+  selector:
+    app: eureka-server
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eureka-server
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: eureka-server
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: eureka-server
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        - name: LOGSTASH_HOST
+          value: logstash
+        image: amankakadiya301/fintechdevops:eureka-server
+        imagePullPolicy: IfNotPresent
+        name: eureka-server
+        ports:
+        - containerPort: 8761
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8087
+    targetPort: 8087
+  selector:
+    app: api-gateway
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-gateway
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+      - env:
+        - name: SERVER_PORT
+          value: '8087'
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        - name: LOGSTASH_HOST
+          value: logstash
+        image: amankakadiya301/fintechdevops:api-gateway
+        imagePullPolicy: IfNotPresent
+        name: api-gateway
+        ports:
+        - containerPort: 8087
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8081
+    targetPort: 8081
+  selector:
+    app: user-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: user-service
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: user-service
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        - name: LOGSTASH_HOST
+          value: logstash
+        image: amankakadiya301/fintechdevops:user-service
+        imagePullPolicy: IfNotPresent
+        name: user-service
+        ports:
+        - containerPort: 8081
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8082
+    targetPort: 8082
+  selector:
+    app: order-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-service
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: order-service
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        - name: LOGSTASH_HOST
+          value: logstash
+        image: amankakadiya301/fintechdevops:order-service
+        imagePullPolicy: IfNotPresent
+        name: order-service
+        ports:
+        - containerPort: 8082
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portfolio-service
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8083
+    targetPort: 8083
+  selector:
+    app: portfolio-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portfolio-service
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: portfolio-service
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: portfolio-service
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        - name: LOGSTASH_HOST
+          value: logstash
+        image: amankakadiya301/fintechdevops:portfolio-service
+        imagePullPolicy: IfNotPresent
+        name: portfolio-service
+        ports:
+        - containerPort: 8083
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: market-data
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8084
+    targetPort: 8084
+  selector:
+    app: market-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: market-data
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: market-data
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: market-data
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        - name: LOGSTASH_HOST
+          value: logstash
+        image: amankakadiya301/fintechdevops:market-data
+        imagePullPolicy: IfNotPresent
+        name: market-data
+        ports:
+        - containerPort: 8084
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-service
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8085
+    targetPort: 8085
+  selector:
+    app: notification-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification-service
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: notification-service
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        - name: LOGSTASH_HOST
+          value: logstash
+        image: amankakadiya301/fintechdevops:notification-service
+        imagePullPolicy: IfNotPresent
+        name: notification-service
+        ports:
+        - containerPort: 8085
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: risk-service
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8086
+    targetPort: 8086
+  selector:
+    app: risk-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: risk-service
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: risk-service
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: risk-service
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        - name: LOGSTASH_HOST
+          value: logstash
+        image: amankakadiya301/fintechdevops:risk-service
+        imagePullPolicy: IfNotPresent
+        name: risk-service
+        ports:
+        - containerPort: 8086
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: price-prediction
+  namespace: stock-portfolio
+spec:
+  ports:
+  - port: 8000
+    targetPort: 8000
+  selector:
+    app: price-prediction
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: price-prediction
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: price-prediction
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: price-prediction
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: amankakadiya301/fintechdevops:price-prediction
+        imagePullPolicy: IfNotPresent
+        name: price-prediction
+        ports:
+        - containerPort: 8000
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-react
+  namespace: stock-portfolio
+spec:
+  ports:
+  - nodePort: 30173
+    port: 5173
+    targetPort: 5173
+  selector:
+    app: frontend-react
+  type: NodePort
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-react
+  namespace: stock-portfolio
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend-react
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: frontend-react
+    spec:
+      containers:
+      - env:
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: vault-keys
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: db_password
+              name: vault-keys
+        image: amankakadiya301/fintechdevops:frontend-react
+        imagePullPolicy: IfNotPresent
+        name: frontend-react
+        ports:
+        - containerPort: 5173
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 250m
+            memory: 256Mi
+      enableServiceLinks: false
+      hostNetwork: true
