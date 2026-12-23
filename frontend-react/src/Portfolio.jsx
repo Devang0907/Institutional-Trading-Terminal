@@ -72,18 +72,20 @@ export default function Portfolio({ username, stocks, api, marketApi, header }) 
             ['Realized gain / loss',amount(rows.reduce((sum,p) => sum + p.realized,0),currency,true)]
           ].map(([label, val, className]) => <div key={label}><span>{label}</span><strong className={className}>{val}</strong></div>)}</div>
           {!complete && !loading && <p className="quote-note">Some quotes are unavailable. Totals that need those prices are shown as —.</p>}
-          <div className="positions-scroll"><table><thead><tr>{['Stock','Shares','Avg. cost','Last price','Market value','Open gain / loss','Return'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
+          <div className="positions-scroll"><table><thead><tr>{['Stock','Shares','Avg. cost','Last price','Market value','Weight','Open gain / loss','Return'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
           {visible.map(p => {
             const quote = quotes[p.ticker];
             const market = quote ? quote.price * p.shares : null;
             const gain = quote ? market - p.cost : null;
             return <tr key={p.ticker}><td><a href={'/dashboard?symbol=' + encodeURIComponent(p.ticker)}>{p.ticker} ↗</a><small>{stocks.find(s => s.value === p.ticker)?.label}</small></td><td>{p.shares}</td>
               <td>{amount(p.cost / p.shares,currency)}</td><td>{amount(quote?.price,currency)}{quote?.timestamp && <small>{new Date(quote.timestamp).toLocaleDateString()}</small>}</td>
-              <td>{amount(market,currency)}</td><td className={gainClass(gain)}>{amount(gain,currency,true)}</td><td>{gain !== null && p.cost > 0 ? (gain / p.cost).toLocaleString(undefined,{style:'percent',maximumFractionDigits:2,signDisplay:'exceptZero'}) : '—'}</td></tr>;
+              <td>{amount(market,currency)}</td>
+              <td>{value > 0 ? (market / value).toLocaleString(undefined, {style:'percent', maximumFractionDigits:1}) : '—'}</td>
+              <td className={gainClass(gain)}>{amount(gain,currency,true)}</td><td>{gain !== null && p.cost > 0 ? (gain / p.cost).toLocaleString(undefined,{style:'percent',maximumFractionDigits:2,signDisplay:'exceptZero'}) : '—'}</td></tr>;
           })}</tbody></table></div>
           {!visible.length && <p>{active.length ? 'No matching holdings.' : 'No open positions.'}</p>}
         </section>;
-      })}<p className="quote-note">Returns use weighted-average purchase cost and the latest available closing price.</p></>}
+      })}<p className="quote-note">Weight is each holding’s share of open stock value in its currency. Returns use weighted-average purchase cost and the latest available closing price.</p></>}
   </main></>;
 }
 

@@ -130,3 +130,22 @@ dialog .actions button:last-child { background: black; color: white; }
 .watch-symbol { font-weight:600; }
 .watchlist button:hover { text-decoration:underline; }
 .ticket button:disabled { opacity:.5; cursor:default; }
+.history-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.history-filters label, .alert-editor label { display:grid; gap:5px; font-size:13px; }
+.history-filters select, .alert-editor :is(select,input) { border:1px solid #aaa; background:white; padding:8px 10px; border-radius:8px; min-width:0; }
+.history-toolbar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:18px 0; font-size:13px; }
+.history-toolbar span { flex:1; }
+.history-toolbar button:disabled { opacity:.45; }
+.alert-editor { display:grid; gap:7px; min-width:130px; max-width:200px; }
+.price-alert { min-width:110px; }
+.price-alert button, .alert-editor button { font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+.price-alert button + button, .alert-editor button + button { margin-left:12px; }
+.price-alert strong { font-size:13px; }
+@media(max-width:480px) {
+  .history-filters { grid-template-columns:1fr; }
+  .watchlist table { min-width:580px; }
+}
+.ticket #order-kind, .ticket #limit-price { width:100%; margin:6px 0 14px; padding:9px 12px; border:1px solid #555; border-radius:8px; background:#191919; color:#fff; }
+.limit-hint { color:#ccc; font-size:13px; margin-bottom:16px; }
+.ticket [role=status]:not(:empty) { margin-top:12px; font-size:14px; }
+.watchlist a { text-decoration:underline; }

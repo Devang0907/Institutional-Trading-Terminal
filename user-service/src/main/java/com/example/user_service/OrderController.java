@@ -13,6 +13,9 @@ public class OrderController {
     @Autowired
     private OrderRepository orderRepository;
 
+    @Autowired
+    private PaperExecution execution;
+
     @GetMapping("/orders")
     public List<Order> getAllOrders(@RequestParam(required = false) String username) {
         if (username != null && !username.isEmpty()) {
@@ -28,40 +31,11 @@ public class OrderController {
         if (order.getPrice() == null) order.setPrice(100.0);
         if (order.getQuantity() == null) order.setQuantity(10);
         
-        List<Order> userOrders = orderRepository.findByUsername(order.getUsername());
-        
-        double currentBalance = 100000.0;
-        int currentHoldings = 0;
-        
-        for (Order o : userOrders) {
-            double total = (o.getPrice() != null ? o.getPrice() : 100.0) * (o.getQuantity() != null ? o.getQuantity() : 10);
-            if ("BUY".equalsIgnoreCase(o.getType())) {
-                currentBalance -= total;
-                if (order.getTicker().equals(o.getTicker())) {
-                    currentHoldings += o.getQuantity();
-                }
-            } else {
-                currentBalance += total;
-                if (order.getTicker().equals(o.getTicker())) {
-                    currentHoldings -= o.getQuantity();
-                }
-            }
+        try {
+            return org.springframework.http.ResponseEntity.ok(execution.market(order));
+        } catch (org.springframework.web.server.ResponseStatusException error) {
+            return org.springframework.http.ResponseEntity.status(error.getStatusCode()).body(Map.of("message", error.getReason()));
         }
-        
-        double orderTotal = order.getPrice() * order.getQuantity();
-        
-        if ("BUY".equalsIgnoreCase(order.getType())) {
-            if (currentBalance < orderTotal) {
-                return org.springframework.http.ResponseEntity.badRequest().body(Map.of("message", "Insufficient funds. Available balance: $" + currentBalance));
-            }
-        } else if ("SELL".equalsIgnoreCase(order.getType())) {
-            if (currentHoldings < order.getQuantity()) {
-                return org.springframework.http.ResponseEntity.badRequest().body(Map.of("message", "Insufficient holdings. You only own " + currentHoldings + " units of " + order.getTicker()));
-            }
-        }
-        
-        Order savedOrder = orderRepository.save(order);
-        return org.springframework.http.ResponseEntity.ok(savedOrder);
     }
 
     @GetMapping("/portfolio")
@@ -73,7 +47,7 @@ public class OrderController {
             orders = orderRepository.findAll();
         }
         
-        double initialBalance = 100000.0;
+        double initialBalance = execution.openingBalance();
         double currentBalance = initialBalance;
 
         for (Order order : orders) {

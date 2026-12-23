@@ -41,6 +41,22 @@ def get_price(ticker: str):
     except Exception as e:
         return {"error": str(e)}
 
+@app.get("/api/predict/execution-quote/{ticker}")
+def execution_quote(ticker: str):
+    """Latest completed regular-session minute bar for paper limit orders."""
+    bars = yf.Ticker(ticker).history(period="1d", interval="1m", prepost=False, auto_adjust=False)
+    if bars.empty:
+        return {}
+    closes = bars['Close'].dropna()
+    end_times = closes.index + pd.Timedelta(minutes=1)
+    closes = closes[end_times <= pd.Timestamp.now(tz="UTC")]
+    if closes.empty:
+        return {}
+    bar_end = closes.index[-1] + pd.Timedelta(minutes=1)
+    return {"ticker": ticker, "price": round(float(closes.iloc[-1]), 2),
+            "timestamp": int(bar_end.timestamp() * 1000)}
+
+
 @app.get("/api/predict/history/{ticker}")
 def get_history(ticker: str, period: str = Query("1d")):
     # period can be 1d, 5d, 1mo, 1y, ytd, max

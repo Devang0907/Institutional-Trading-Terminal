@@ -1,3 +1,6 @@
+import PendingOrders from './PendingOrders.jsx';
+import OrderHistory from './OrderHistory.jsx';
+import { alertKey } from './PriceAlert.jsx';
 import Watchlist, { readWatchlist } from './Watchlist.jsx';
 import Portfolio from './Portfolio';
 import React, { useState, useEffect, useRef } from 'react';
@@ -105,7 +108,7 @@ function Auth() {
       }
     } else {
       try {
-        const res = await axios.post(`${API_BASE_URL}/auth/login`, { username, password });
+        const res = await axios.post(`${API_BASE_URL}/auth/login`, { username, password }, {withCredentials:true});
         localStorage.setItem('username', res.data.username);
         localStorage.setItem('lastLogin', new Date().toLocaleString());
         window.location.href = window.location.pathname === '/portfolio' ? '/portfolio' : '/dashboard';
@@ -135,7 +138,7 @@ function Modal({title, onClose, children}) {
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} onCancel={onClose} aria-label={title}><header><h2>{title}</h2><button aria-label="Close dialog" onClick={onClose}><X size={18}/></button></header>{children}</dialog>;
+  return <dialog ref={ref} onCancel={e => { e.preventDefault(); onClose(); }} aria-label={title}><header><h2>{title}</h2><button aria-label="Close dialog" onClick={onClose}><X size={18}/></button></header>{children}</dialog>;
 }
 
 function AssetSearchModal({ isOpen, onClose, currentTicker, onSelect }) {
@@ -160,33 +163,34 @@ function AssetSearchModal({ isOpen, onClose, currentTicker, onSelect }) {
   );
 }
 
-function TradeHistoryModal({ isOpen, onClose, orders }) {
+function TradeHistoryModal({ isOpen, onClose, orders, unavailable }) {
   if (!isOpen) return null;
   return (
     <Modal title="Order history" onClose={onClose}>
-      {orders.length ? <table><thead><tr>{['Time','Symbol','Side','Shares','Price','Total'].map(label => <th key={label}>{label}</th>)}</tr></thead>
-        <tbody>{orders.map((order, i) => <tr key={order.id ?? i}><td>{order.timestamp ? new Date(order.timestamp).toLocaleString() : '—'}</td><td>{order.ticker}</td><td>{order.type}</td><td>{order.quantity}</td><td>{money(order.price)}</td><td>{money(order.quantity * order.price)}</td></tr>)}</tbody></table> : <p>No orders yet.</p>}
+      {unavailable ? <p role="alert">Order history is unavailable. Retrying…</p> :
+        orders ? <OrderHistory orders={orders}/> : <p role="status">Loading orders…</p>}
     </Modal>
   );
 }
 
-function ConfirmationModal({ isOpen, onConfirm, onCancel, data }) {
+function ConfirmationModal({ isOpen, onConfirm, onCancel, data, busy, error }) {
   if (!isOpen) return null;
   const { type, quantity, ticker, price } = data;
   const quoteAmount = value => value.toLocaleString(undefined, {style: 'currency', currency: ticker.endsWith('.NS') ? 'INR' : 'USD'});
   const isBuy = type === 'BUY';
 
   return (
-    <Modal title="Review order" onClose={onCancel}>
-      <p>{isBuy ? 'Buy' : 'Sell'} {quantity} shares of {ticker} at {quoteAmount(price)} per share.</p>
-      <p>Estimated total <strong>{quoteAmount(quantity * price)}</strong></p>
-      <div className="actions"><button onClick={onCancel}>Cancel</button><button onClick={onConfirm}>Confirm order</button></div>
+    <Modal title={data.isLimit ? "Review limit order" : "Review order"} onClose={onCancel}>
+      <p>{isBuy ? 'Buy' : 'Sell'} {quantity} shares of {ticker} at {quoteAmount(price)}{data.isLimit ? (isBuy ? ' or less' : ' or more') : ''} per share.</p>
+      <p>{data.isLimit ? 'Value at limit' : 'Estimated total'} <strong>{quoteAmount(quantity * price)}</strong></p>
+      {error && <p role="alert">{error}</p>}
+      <div className="actions"><button disabled={busy} onClick={onCancel}>Cancel</button><button disabled={busy} onClick={onConfirm}>{busy ? 'Submitting…' : 'Confirm order'}</button></div>
     </Modal>
   );
 }
 
 function Header({username}) {
-  return <header className="mast"><Wordmark/><nav className="main-nav"><a href="/dashboard">Market</a><a href="/portfolio">Portfolio</a></nav><div className="account"><span>{username}</span><button aria-label="Sign out" onClick={() => {localStorage.removeItem('username'); window.location.href = '/login';}}><Power size={17}/></button></div></header>;
+  return <header className="mast"><Wordmark/><nav className="main-nav"><a href="/dashboard">Market</a><a href="/portfolio">Portfolio</a></nav><div className="account"><span>{username}</span><button aria-label="Sign out" onClick={async () => {await axios.post(API_BASE_URL + '/auth/logout', {}, {withCredentials:true}); localStorage.removeItem('username'); window.location.href = '/login';}}><Power size={17}/></button></div></header>;
 }
 
 function Dashboard() {
@@ -195,9 +199,16 @@ function Dashboard() {
   const [currentPrice, setCurrentPrice] = useState(0);
   const [portfolioValue, setPortfolioValue] = useState(0);
   const [orderCount, setOrderCount] = useState(0);
-  const [orders, setOrders] = useState([]);
+  const [orders, setOrders] = useState(null);
+  const [ordersUnavailable, setOrdersUnavailable] = useState(false);
   const [holdings, setHoldings] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [orderKind, setOrderKind] = useState('market');
+  const [limitPrice, setLimitPrice] = useState('');
+  const [limitRevision, setLimitRevision] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [orderNotice, setOrderNotice] = useState('');
   const [period, setPeriod] = useState('1d');
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -212,6 +223,7 @@ function Dashboard() {
   function toggleWatch(symbol) {
     const saved = readWatchlist(watchKey);
     const next = saved.includes(symbol) ? saved.filter(item => item !== symbol) : [...saved, symbol];
+    if (saved.includes(symbol)) localStorage.removeItem(alertKey(username, symbol));
     localStorage.setItem(watchKey, JSON.stringify(next));
     setSymbols(next);
   }
@@ -228,9 +240,14 @@ function Dashboard() {
       const response = await axios.get(`${API_BASE_URL}/portfolio`, { params: { username } });
       setPortfolioValue(response.data.balance || 0);
       setOrderCount(response.data.orderCount || 0);
-      
+    } catch (err) {
+      console.error('Error fetching portfolio balance:', err);
+    }
+    try {
       const ordersRes = await axios.get(`${API_BASE_URL}/orders`, { params: { username } });
       const allOrders = ordersRes.data;
+      setOrders([...allOrders].sort((a,b) => String(b.timestamp ?? '').localeCompare(String(a.timestamp ?? '')) || b.id - a.id));
+      setOrdersUnavailable(false);
       const tickerHoldings = allOrders.reduce((acc, order) => {
         if (order.ticker === ticker) {
           return order.type === 'BUY' ? acc + order.quantity : acc - order.quantity;
@@ -238,14 +255,7 @@ function Dashboard() {
         return acc;
       }, 0);
       setHoldings(tickerHoldings);
-    } catch (err) { console.error('Error fetching portfolio:', err); }
-  };
-
-  const fetchOrders = async () => {
-    try {
-      const response = await axios.get(`${API_BASE_URL}/orders`, { params: { username } });
-      setOrders(response.data.reverse());
-    } catch (err) { console.error('Error fetching orders:', err); }
+    } catch (err) { setOrdersUnavailable(true); console.error('Error fetching portfolio:', err); }
   };
 
   const updateMarketData = async (signal) => {
@@ -292,36 +302,37 @@ function Dashboard() {
   };
 
   const handleTrade = (type) => {
-    if (!Number.isInteger(quantity) || quantity <= 0 || !currentPrice) {
-        alert("A price and a positive whole-share quantity are required.");
-        return;
-    }
-    setConfirmationData({ isOpen: true, type, quantity: parseInt(quantity), ticker, price: currentPrice });
+    if (!canEstimate) return;
+    setOrderNotice('');
+    setSubmitError('');
+    setConfirmationData({isOpen: true, type, quantity, ticker, price: ticketPrice, isLimit, id: isLimit ? crypto.randomUUID() : undefined});
   };
 
   const executeTrade = async () => {
-    const { type, quantity, ticker, price } = confirmationData;
-    setConfirmationData({ ...confirmationData, isOpen: false });
-    
+    if (submitting) return;
+    const { type, quantity, ticker, price, isLimit, id } = confirmationData;
+    setSubmitting(true);
+    setSubmitError('');
     try {
-      await axios.post(`${API_BASE_URL}/orders`, {
-        ticker: ticker,
-        quantity: parseInt(quantity),
-        price: price,
-        type: type,
-        username: username
-      });
+      if (isLimit) {
+        const res = await axios.post(API_BASE_URL + '/limit-orders', {id, ticker, quantity, type, limitPrice: price}, {withCredentials:true});
+        setOrderNotice('Limit order: ' + res.data.status.toLowerCase() + '.');
+        setLimitRevision(n => n + 1);
+      } else {
+        await axios.post(API_BASE_URL + '/orders', {ticker, quantity, price, type, username});
+        setOrderNotice('Market order filled.');
+      }
+      setConfirmationData(prev => ({...prev, isOpen:false}));
       fetchPortfolio();
-      fetchOrders();
-    } catch (err) { 
-        const serverMessage = err.response?.data?.message || 'Execution failed';
-        alert(`Critical Error: ${type} order failed at execution layer. ${serverMessage}`); 
+    } catch (err) {
+      setSubmitError(err.response?.data?.message || 'Submission could not be confirmed. Check your orders.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   useEffect(() => {
     fetchPortfolio();
-    fetchOrders();
     const controller = new AbortController();
     setData([]);
     setCurrentPrice(0);
@@ -334,7 +345,9 @@ function Dashboard() {
     return () => { controller.abort(); clearInterval(interval); };
   }, [ticker, period, username]);
 
-  const canEstimate = currentPrice > 0 && Number.isInteger(quantity) && quantity > 0;
+  const isLimit = orderKind === 'limit';
+  const ticketPrice = isLimit ? Number(limitPrice) : currentPrice;
+  const canEstimate = Number.isFinite(ticketPrice) && ticketPrice > 0 && (!isLimit || Number(ticketPrice.toFixed(2)) === ticketPrice) && Number.isInteger(quantity) && quantity > 0;
   const formatQuote = value => value.toLocaleString(undefined, {style: 'currency', currency: ticker.endsWith('.NS') ? 'INR' : 'USD'});
   const company = STOCKS.find(stock => stock.value === ticker)?.label;
   return (
@@ -354,13 +367,20 @@ function Dashboard() {
           </section>
           <aside className="ticket"><h2>Order ticket</h2><div className="balance"><span>Cash balance</span><strong>{money(portfolioValue)}</strong></div>
             <div className="summary"><span>Position · {ticker}</span><strong>{holdings} shares</strong></div>
+            <label htmlFor="order-kind">Order type</label>
+            <select id="order-kind" value={orderKind} onChange={e => setOrderKind(e.target.value)}><option value="market">Market</option><option value="limit">Limit</option></select>
+            {isLimit && <><label htmlFor="limit-price">Limit price ({ticker.endsWith('.NS') ? 'INR' : 'USD'})</label>
+              <input id="limit-price" type="number" min="0.01" step="0.01" value={limitPrice} onChange={e => setLimitPrice(e.target.value)}/>
+              <p className="limit-hint">Buy at or below this price, or sell at or above it. Cash or shares stay reserved until filled or cancelled. Paper fills use fresh one-minute closing prices; delayed quotes leave orders pending.</p></>}
             <label htmlFor="shares">Quantity</label><div className="stepper"><button aria-label="Decrease quantity" onClick={() => setQuantity(Math.max(1,quantity-1))}>−</button><input id="shares" type="number" min="1" value={quantity} onChange={e => setQuantity(Number(e.target.value))}/><button aria-label="Increase quantity" onClick={() => setQuantity(quantity+1)}>+</button></div>
-            <div className="summary"><span>Estimated order value</span><strong>{canEstimate ? formatQuote(quantity * currentPrice) : '—'}</strong></div>
+            <div className="summary"><span>{isLimit ? 'Value at limit' : 'Estimated order value'}</span><strong>{canEstimate ? formatQuote(quantity * ticketPrice) : '—'}</strong></div>
             <div className="actions"><button disabled={!canEstimate} onClick={() => handleTrade('BUY')}>Buy ↗</button><button disabled={!canEstimate} onClick={() => handleTrade('SELL')}>Sell ↘</button></div>
+            <p role="status">{orderNotice}</p>
           </aside>
         </div>
         <section className="account-links"><h2>Portfolio</h2><a href="/portfolio">View all holdings <span>↗</span></a><button onClick={() => setIsHistoryOpen(true)}>Order history <span>↗</span></button></section>
-        <Watchlist symbols={symbols} stocks={STOCKS} marketApi={MARKET_API_URL} onSelect={setTicker} onRemove={toggleWatch}/>
+        <PendingOrders api={API_BASE_URL} revision={limitRevision} onChange={() => setLimitRevision(n => n+1)}/>
+        <Watchlist username={username} symbols={symbols} stocks={STOCKS} marketApi={MARKET_API_URL} onSelect={setTicker} onRemove={toggleWatch}/>
       </main>
       <AssetSearchModal 
         isOpen={isSearchOpen} 
@@ -368,11 +388,12 @@ function Dashboard() {
         currentTicker={ticker} 
         onSelect={setTicker} 
       />
-      <TradeHistoryModal isOpen={isHistoryOpen} onClose={() => setIsHistoryOpen(false)} orders={orders} />
+      <TradeHistoryModal isOpen={isHistoryOpen} onClose={() => setIsHistoryOpen(false)} orders={orders} unavailable={ordersUnavailable} />
       <ConfirmationModal 
         isOpen={confirmationData.isOpen} 
         onConfirm={executeTrade} 
-        onCancel={() => setConfirmationData({ ...confirmationData, isOpen: false })} 
+        busy={submitting} error={submitError}
+        onCancel={() => { if (!submitting) setConfirmationData({ ...confirmationData, isOpen: false }); }}
         data={confirmationData} 
       />
     </div>

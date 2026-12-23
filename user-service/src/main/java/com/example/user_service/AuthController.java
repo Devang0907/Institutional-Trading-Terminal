@@ -39,11 +39,20 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody AppUser user) {
+    public ResponseEntity<?> login(@RequestBody AppUser user, jakarta.servlet.http.HttpServletRequest request) {
         Optional<AppUser> existingUser = userRepository.findByUsername(user.getUsername());
         if (existingUser.isPresent() && existingUser.get().getPassword().equals(user.getPassword())) {
+            var session = request.getSession();
+            request.changeSessionId();
+            session.setAttribute("username", user.getUsername());
             return ResponseEntity.ok(Map.of("message", "Login successful", "username", user.getUsername()));
         }
         return ResponseEntity.status(401).body(Map.of("message", "Invalid credentials"));
+    }
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(jakarta.servlet.http.HttpServletRequest request) {
+        var session = request.getSession(false);
+        if (session != null) session.invalidate();
+        return ResponseEntity.noContent().build();
     }
 }

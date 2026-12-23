@@ -5,6 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 
+@org.springframework.scheduling.annotation.EnableScheduling
 @SpringBootApplication
 public class UserServiceApplication {
 
